@@ -1,0 +1,7 @@
+/build/
+/*.exe
+/SHA256SUMS.txt
+*.pem
+*.key
+/acceso-v2.json
+/inicio-autorizado.dpapi

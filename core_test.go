@@ -214,3 +214,44 @@ func TestLoopbackMountAccessControl(t *testing.T) {
 		t.Fatalf("DAV local autenticado: %v", r.StatusCode)
 	}
 }
+
+func TestActiveReadCannotCompleteAfterRevoke(t *testing.T) {
+	a, b, st, spec, _ := fixture(t)
+	const giant = 64 << 20
+	f, e := os.Create(filepath.Join(spec.Folder, "largo.wav"))
+	if e != nil {
+		t.Fatal(e)
+	}
+	e = f.Truncate(giant)
+	f.Close()
+	if e != nil {
+		t.Fatal(e)
+	}
+	g, e := st.issue(spec)
+	if e != nil {
+		t.Fatal(e)
+	}
+	s, e := newSharing(a, g, relayLogin{})
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer s.close()
+	guest := newGuest(b, g.Invite, relayLogin{})
+	defer guest.close()
+	ctx, stop := context.WithTimeout(context.Background(), 6*time.Second)
+	defer stop()
+	r, e := guest.request(ctx, "GET", "/largo.wav", nil)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer r.Body.Close()
+	if _, e = io.ReadFull(r.Body, make([]byte, 4096)); e != nil {
+		t.Fatal(e)
+	}
+	if e = st.revoke(s); e != nil {
+		t.Fatal(e)
+	}
+	if n, e := io.Copy(io.Discard, r.Body); e == nil || n+4096 >= giant {
+		t.Fatalf("an active read continued: bytes=%d error=%v", n, e)
+	}
+}

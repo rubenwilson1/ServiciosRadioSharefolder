@@ -2,7 +2,7 @@
 
 Prototipo experimental para Windows x64. Permite invitar a un equipo a una carpeta local de solo lectura. Los archivos permanecen en el equipo que comparte: si se apaga, dejan de estar disponibles. El diseño admite conexión directa y un Bridge de prueba sin copia de archivos.
 
-Este repositorio contiene una reconstrucción. No es el instalador exacto de la primera prueba. No hay un instalador listo en este primer commit. No usar para carpetas de emisión ni para datos reales.
+Este repositorio contiene la reconstrucción 0.2.2, no el binario exacto de la primera prueba. Consulta [la guía](GUIA.txt) y [la lista de comprobación](REBUILD.md). No usar para carpetas de emisión ni para datos reales.
 
 ## Motor y pruebas
 

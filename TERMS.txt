@@ -1,0 +1,6 @@
+SERVICIOS DE RADIO SHAREFOLDER · PRUEBA EXPERIMENTAL
+Copyright 2026 Servicios de Radio. Todos los derechos reservados.
+
+Al aceptar, puedes usar esta copia para la prueba que acompaña al instalador. No se concede autorización general para modificar, redistribuir ni revender el programa. Los componentes de terceros conservan sus licencias y avisos. Este instalador no contiene WinFsp ni rclone; Sharefolder puede descargar los componentes oficiales que falten cuando se solicita montar una unidad.
+
+Usa solo máquinas virtuales de prueba recuperables, con datos de muestra. No la instales en un equipo habitual ni de emisión. Si Windows bloquea el instalador, no desactives sus protecciones. Desinstalar Sharefolder no retira el controlador WinFsp, que puede ser usado por otros programas. Una instantánea de la VM permite volver al estado inicial.

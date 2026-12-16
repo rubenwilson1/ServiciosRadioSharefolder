@@ -1,0 +1,38 @@
+SERVICIOS DE RADIO SHAREFOLDER 0.2.2 · PRUEBA WINDOWS X64
+
+El instalador actualiza la misma carpeta de programas que la prueba 0.2 y
+registra un único acceso directo en el escritorio. No pide elegir roles ni
+instala controladores al abrir el asistente. La reconstrucción utiliza una
+identidad local nueva y códigos nuevos. No reactiva permisos de la prueba 0.2.
+
+El mismo equipo puede compartir y montar a la vez. Compartir no necesita WinFsp,
+rclone ni permisos de administrador. Montar usa WinFsp Core x64 2.2 y rclone
+oficial x64 1.76.1. Se prepara solo lo que falte desde los proveedores oficiales.
+Windows puede pedir permiso de administrador para WinFsp o un reinicio. Si hay
+una versión incompatible de WinFsp, no se sustituye. No se reinicia solo.
+
+Prueba inicial en máquinas Windows x64 aisladas con instantánea. No uses el
+ordenador habitual ni datos de emisión. Si Windows bloquea el instalador, para.
+Desinstalar Sharefolder no quita WinFsp ni borra el perfil de prueba.
+
+1. Abre Sharefolder en ambos equipos. En el invitado, usa «Copiar mi identificador».
+2. En «Compartir carpeta» del origen usa «Elegir carpeta» y selecciona los datos
+   de prueba. Pega el identificador del invitado. Para una prueba local, indica
+   la dirección de red privada y el puerto del origen. No cambies el router ni
+   abras puertos públicos. Deja el Bridge vacío en esta primera prueba.
+3. Pulsa «Crear invitación» y «Copiar código». Comparte el código por una vía de
+   confianza y confirma aparte la huella del equipo que comparte.
+4. En «Conectar unidad» pega el código, elige una letra libre y pulsa «Montar
+   unidad». Confirma la huella. Abre la unidad en el Explorador y prueba el WAV
+   de muestra. La unidad es de solo lectura y no guarda una copia completa.
+5. En el origen, «Pausar» conserva el permiso. «Quitar acceso» muestra carpeta y
+   equipo, con No seleccionado. Si confirmas, cierra las conexiones e invalida el
+   código. Un reproductor puede conservar datos ya leídos. Para volver a permitir
+   el acceso, crea una invitación nueva. No reutilices el código retirado.
+6. En el invitado usa «Consultar estado» o «Desmontar». Las conexiones se cierran
+   al salir de Sharefolder. Si marcaste reanudar al iniciar Windows, se conserva
+   ese permiso concreto; pausar o quitar acceso anula el inicio automático.
+
+Bridge solo para una prueba posterior con un servidor autorizado y aislado. No
+uses el Bridge de emisión. Sin un montaje real con NVDA y pruebas entre redes,
+no se puede considerar validado el funcionamiento con NVDA ni CGNAT.
