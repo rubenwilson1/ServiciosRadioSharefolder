@@ -292,22 +292,32 @@ func elevateMSI(msi string) (uint32, error) {
 	if e != nil {
 		return 0, e
 	}
+	pf, e := registry.OpenKey(registry.LOCAL_MACHINE, `SOFTWARE\Microsoft\Windows\CurrentVersion`, registry.QUERY_VALUE|registry.WOW64_64KEY)
+	if e != nil {
+		return 0, e
+	}
+	common, _, e := pf.GetStringValue("CommonFilesDir")
+	pf.Close()
+	if e != nil || !filepath.IsAbs(common) || filepath.Dir(common) == common {
+		return 0, errors.New("No se pudo localizar la carpeta protegida de archivos comunes de Windows")
+	}
 	verb := windows.StringToUTF16Ptr("runas")
 	exe := windows.StringToUTF16Ptr(filepath.Join(dir, "WindowsPowerShell", "v1.0", "powershell.exe"))
 	quote := func(s string) string { return "'" + strings.ReplaceAll(s, "'", "''") + "'" }
 	// Verify again after copying into a directory that only administrators can modify.
 	// msiexec must never read an elevated package from the user's writable profile.
-	script := `$ErrorActionPreference='Stop'; $folder=$null; $code=25001; try {
- $pf = (Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion' -Name CommonFilesDir).CommonFilesDir;
- $dest = Join-Path $pf ('Sharefolder-Setup-' + [Guid]::NewGuid().ToString('N'));
- $folder = (New-Item -ItemType Directory -Path $dest).FullName;
- $pkg = Join-Path $folder 'winfsp.msi';
- Copy-Item -LiteralPath ` + quote(msi) + ` -Destination $pkg;
+	script := `$ErrorActionPreference='Stop'; $folder=$null; $code=25011; try {
+ $stage = Join-Path ` + quote(common) + ` ('Sharefolder-Setup-' + [Guid]::NewGuid().ToString('N'));
+ $folder = [IO.Directory]::CreateDirectory($stage).FullName;
+ $code=25012; $pkg = Join-Path $folder 'winfsp.msi';
+ [IO.File]::Copy(` + quote(msi) + `, $pkg, $false);
+ $code=25013;
  if ((Get-FileHash -LiteralPath $pkg -Algorithm SHA256).Hash.ToLowerInvariant() -ne ` + quote(winfspHash) + `) { throw 'Hash mismatch'; }
  # El mismo SHA obliga a instalar exactamente los bytes ya verificados por WinVerifyTrust.
- $arg = '/i "' + $pkg + '" /qn /norestart ADDLOCAL=F.Main,F.User';
- $code = (Start-Process -FilePath ` + quote(filepath.Join(dir, "msiexec.exe")) + ` -ArgumentList $arg -Wait -PassThru).ExitCode;
- } catch { $code=25001; } finally { if ($folder) { Remove-Item -LiteralPath $folder -Recurse -Force -ErrorAction SilentlyContinue; } }; exit $code`
+ $code=25014; $arg = '/i "' + $pkg + '" /qn /norestart ADDLOCAL=F.Main,F.User';
+ $msiProcess = Start-Process -FilePath ` + quote(filepath.Join(dir, "msiexec.exe")) + ` -ArgumentList $arg -Wait -PassThru;
+ $code = $msiProcess.ExitCode;
+ } catch { } finally { if ($folder) { Remove-Item -LiteralPath $folder -Recurse -Force -ErrorAction SilentlyContinue; } }; exit $code`
 	wide := utf16.Encode([]rune(script))
 	buf := make([]byte, 2*len(wide))
 	for i, u := range wide {
