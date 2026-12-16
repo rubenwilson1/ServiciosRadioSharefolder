@@ -1,0 +1,98 @@
+name: Construir y comprobar Sharefolder
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
+        with:
+          go-version-file: go.mod
+      - name: Pruebas directas y Bridge aislado
+        shell: bash
+        run: |
+          set -euo pipefail
+          git clone --no-checkout https://github.com/rubenwilson1/servicios-radio-bridge "$RUNNER_TEMP/bridge"
+          git -C "$RUNNER_TEMP/bridge" checkout --detach b4f24b7ed0f8cfd5a4826c4766f33259cc7110b8
+          SHAREFOLDER_TEST_BRIDGE="$RUNNER_TEMP/bridge" go test -race -count=1 -v ./...
+      - name: Instalar herramientas de empaquetado y construir
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y nsis
+          bash build.sh
+          sha256sum Servicios-de-Radio-Sharefolder-0.2.2-Setup-experimental-reconstruccion-x64.exe build/Sharefolder.exe > SHA256SUMS.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: Sharefolder-0.2.2-windows-x64-sin-firma
+          path: |
+            Servicios-de-Radio-Sharefolder-0.2.2-Setup-experimental-reconstruccion-x64.exe
+            SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 14
+
+  windows:
+    needs: build
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
+        with:
+          go-version-file: go.mod
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: Sharefolder-0.2.2-windows-x64-sin-firma
+          path: setup-test
+      - name: Ejecutar pruebas Windows x64
+        run: go test -count=1 -v ./...
+      - name: Instalar, comprobar actualización en sitio y desinstalar
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $setup = (Get-Item ./setup-test/Servicios-de-Radio-Sharefolder-0.2.2-Setup-experimental-reconstruccion-x64.exe).FullName
+          $checks = Get-Content ./setup-test/SHA256SUMS.txt
+          $setupHash = ($checks[0] -split '\s+')[0]
+          $appHash = ($checks[1] -split '\s+')[0]
+          if ((Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash.ToLowerInvariant() -ne $setupHash) { throw 'Installer hash mismatch' }
+          $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\ServiciosRadioSharefolderPruebaRclone'
+          $loc = Join-Path $env:LOCALAPPDATA 'Programs\ServiciosDeRadio\Sharefolder-Prueba-rclone'
+          $exe = Join-Path $loc 'Sharefolder.exe'
+          $shortcut = Join-Path ([Environment]::GetFolderPath('Desktop')) 'Servicios de Radio Sharefolder (prueba).lnk'
+          $first = Start-Process -FilePath $setup -ArgumentList '/S' -Wait -PassThru
+          if ($first.ExitCode) { throw "First install exit code $($first.ExitCode)" }
+          if ((Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash.ToLowerInvariant() -ne $appHash) { throw 'Installed app hash mismatch' }
+          if ((Get-ItemProperty $key).DisplayVersion -ne '0.2.2') { throw 'Uninstall entry version missing' }
+          if (-not (Test-Path -LiteralPath $shortcut)) { throw 'Desktop shortcut missing' }
+          $shell = New-Object -ComObject WScript.Shell
+          if ($shell.CreateShortcut($shortcut).TargetPath -ne $exe) { throw 'Desktop shortcut target incorrect' }
+          $keep = Join-Path $loc 'qa-sentinel.txt'
+          Set-Content -LiteralPath $keep -Value 'preserve existing files'
+          $second = Start-Process -FilePath $setup -ArgumentList '/S' -Wait -PassThru
+          if ($second.ExitCode -or -not (Test-Path -LiteralPath $keep)) { throw 'In-place update failed' }
+          $running = Start-Process -FilePath $exe -PassThru
+          try {
+            if (-not $running.WaitForInputIdle(10000)) { throw 'Windows UI could not start' }
+            $running.Refresh()
+            if ($running.HasExited -or $running.MainWindowTitle -ne 'Servicios de Radio Sharefolder (prueba)') { throw 'Main Windows UI not visible' }
+          } finally {
+            if (-not $running.HasExited) {
+              if (-not $running.CloseMainWindow() -or -not $running.WaitForExit(8000)) { Stop-Process -Id $running.Id; throw 'Windows UI did not close cleanly' }
+            }
+          }
+          $un = Start-Process -FilePath (Join-Path $loc 'Desinstalar.exe') -ArgumentList ('/S _?=' + $loc) -Wait -PassThru
+          if ($un.ExitCode -or (Test-Path $exe) -or (Test-Path $shortcut) -or (Test-Path $key) -or -not (Test-Path $keep)) { throw 'Uninstall verification failed' }
+          Write-Host 'Windows installation, launch, in-place reinstall and uninstall checked. No WinFsp driver, native drive mount or NVDA exercised.'
