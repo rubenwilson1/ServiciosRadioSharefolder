@@ -92,10 +92,18 @@ func bootStamp(ctx context.Context) (string, error) {
 	}
 	return s, nil
 }
-func validSignature(ctx context.Context, file string) error {
-	o, e := powershell(ctx, `$ErrorActionPreference='Stop'; (Get-AuthenticodeSignature -LiteralPath $env:SRSH_VENDOR_FILE).Status.ToString()`, "SRSH_VENDOR_FILE="+file)
-	if e != nil || strings.TrimSpace(string(o)) != "Valid" {
-		return errors.New("Windows no pudo comprobar la firma del instalador oficial de WinFsp")
+func validSignature(file string) error {
+	p, e := windows.UTF16PtrFromString(file)
+	if e != nil {
+		return e
+	}
+	f := windows.WinTrustFileInfo{Size: uint32(unsafe.Sizeof(windows.WinTrustFileInfo{})), FilePath: p}
+	w := windows.WinTrustData{Size: uint32(unsafe.Sizeof(windows.WinTrustData{})), UIChoice: windows.WTD_UI_NONE, RevocationChecks: windows.WTD_REVOKE_WHOLECHAIN, UnionChoice: windows.WTD_CHOICE_FILE, StateAction: windows.WTD_STATEACTION_VERIFY, FileOrCatalogOrBlobOrSgnrOrCert: unsafe.Pointer(&f), ProvFlags: windows.WTD_REVOCATION_CHECK_CHAIN_EXCLUDE_ROOT | windows.WTD_DISABLE_MD2_MD4, UIContext: windows.WTD_UICONTEXT_INSTALL}
+	e = windows.WinVerifyTrustEx(windows.InvalidHWND, &windows.WINTRUST_ACTION_GENERIC_VERIFY_V2, &w)
+	w.StateAction = windows.WTD_STATEACTION_CLOSE
+	_ = windows.WinVerifyTrustEx(windows.InvalidHWND, &windows.WINTRUST_ACTION_GENERIC_VERIFY_V2, &w)
+	if e != nil {
+		return fmt.Errorf("Windows no pudo comprobar la firma del instalador oficial de WinFsp: %w", e)
 	}
 	return nil
 }
@@ -161,8 +169,18 @@ func inspectWinFsp(ctx context.Context) (depState, string) {
 		if machine != pe.IMAGE_FILE_MACHINE_AMD64 {
 			return incompatible, "La biblioteca WinFsp no es x64"
 		}
-		o, e := powershell(ctx, `$ErrorActionPreference='Stop'; $v=(Get-Item -LiteralPath $env:SRSH_VENDOR_FILE).VersionInfo; '{0}.{1}' -f $v.ProductMajorPart,$v.ProductMinorPart`, "SRSH_VENDOR_FILE="+dll)
-		if e != nil || strings.TrimSpace(string(o)) != "2.2" {
+		var handle windows.Handle
+		size, e := windows.GetFileVersionInfoSize(dll, &handle)
+		if e != nil || size == 0 || size > 2<<20 {
+			return incompatible, "No se pudo leer la versión de la biblioteca WinFsp"
+		}
+		version := make([]byte, size)
+		if e = windows.GetFileVersionInfo(dll, 0, size, unsafe.Pointer(&version[0])); e != nil {
+			return incompatible, "No se pudo leer la versión de la biblioteca WinFsp"
+		}
+		var info *[13]uint32
+		var n uint32
+		if e = windows.VerQueryValue(unsafe.Pointer(&version[0]), `\`, unsafe.Pointer(&info), &n); e != nil || n < 52 || info == nil || info[0] != 0xfeef04bd || (info[2] != 0x00020002 && info[4] != 0x00020002) {
 			return incompatible, "Se detectó un WinFsp distinto del Core 2.2 de esta prueba; no se ha modificado"
 		}
 	}
@@ -286,8 +304,8 @@ func elevateMSI(msi string) (uint32, error) {
  $pkg = Join-Path $folder 'winfsp.msi';
  Copy-Item -LiteralPath ` + quote(msi) + ` -Destination $pkg;
  if ((Get-FileHash -LiteralPath $pkg -Algorithm SHA256).Hash.ToLowerInvariant() -ne ` + quote(winfspHash) + `) { throw 'Hash mismatch'; }
- if ((Get-AuthenticodeSignature -LiteralPath $pkg).Status.ToString() -ne 'Valid') { throw 'Signature invalid'; }
- $arg = '/i "' + $pkg + '" /qn /norestart ADDLOCAL=Core';
+ # El mismo SHA obliga a instalar exactamente los bytes ya verificados por WinVerifyTrust.
+ $arg = '/i "' + $pkg + '" /qn /norestart ADDLOCAL=F.Main,F.User';
  $code = (Start-Process -FilePath ` + quote(filepath.Join(dir, "msiexec.exe")) + ` -ArgumentList $arg -Wait -PassThru).ExitCode;
  } catch { $code=25001; } finally { if ($folder) { Remove-Item -LiteralPath $folder -Recurse -Force -ErrorAction SilentlyContinue; } }; exit $code`
 	wide := utf16.Encode([]rune(script))
@@ -375,7 +393,7 @@ func prepareDependencies(ctx context.Context, dir string) (string, error) {
 	if e = os.WriteFile(msi, b, 0600); e != nil {
 		return "", e
 	}
-	if e = validSignature(ctx, msi); e != nil {
+	if e = validSignature(msi); e != nil {
 		return "", e
 	}
 	if !verifyBinary(msi, winfspHash, 32<<20) {
