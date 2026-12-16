@@ -96,3 +96,26 @@ jobs:
           $un = Start-Process -FilePath (Join-Path $loc 'Desinstalar.exe') -ArgumentList ('/S _?=' + $loc) -Wait -PassThru
           if ($un.ExitCode -or (Test-Path $exe) -or (Test-Path $shortcut) -or (Test-Path $key) -or -not (Test-Path $keep)) { throw 'Uninstall verification failed' }
           Write-Host 'Windows installation, launch, in-place reinstall and uninstall checked. No WinFsp driver, native drive mount or NVDA exercised.'
+
+  windows-mount:
+    needs: windows
+    runs-on: windows-2025
+    timeout-minutes: 13
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
+        with:
+          go-version-file: go.mod
+      - name: Montaje real de solo lectura y revocación en Windows efímero
+        env:
+          SF_NATIVE_MOUNT: '1'
+        shell: pwsh
+        run: |
+          $log = go test -v -count=1 -run '^TestNativeWinFspMount$' ./... 2>&1
+          $code = $LASTEXITCODE
+          $log | Write-Host
+          if ($code -or -not ($log -match '^--- PASS: TestNativeWinFspMount')) {
+            throw 'No se ha verificado el montaje WinFsp en este entorno.'
+          }
