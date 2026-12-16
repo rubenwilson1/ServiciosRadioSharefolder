@@ -312,7 +312,10 @@ func elevateMSI(msi string) (uint32, error) {
  $code=25012; $pkg = Join-Path $folder 'winfsp.msi';
  [IO.File]::Copy(` + quote(msi) + `, $pkg, $false);
  $code=25013;
- if ((Get-FileHash -LiteralPath $pkg -Algorithm SHA256).Hash.ToLowerInvariant() -ne ` + quote(winfspHash) + `) { throw 'Hash mismatch'; }
+ $sha=[Security.Cryptography.SHA256]::Create(); $stream=[IO.File]::OpenRead($pkg);
+ try { $hash=[BitConverter]::ToString($sha.ComputeHash($stream)).Replace('-','').ToLowerInvariant(); }
+ finally { $stream.Dispose(); $sha.Dispose(); };
+ if ($hash -ne ` + quote(winfspHash) + `) { $code=25015; throw 'Hash mismatch'; }
  # El mismo SHA obliga a instalar exactamente los bytes ya verificados por WinVerifyTrust.
  $code=25014; $arg = '/i "' + $pkg + '" /qn /norestart ADDLOCAL=F.Main,F.User';
  $msiProcess = Start-Process -FilePath ` + quote(filepath.Join(dir, "msiexec.exe")) + ` -ArgumentList $arg -Wait -PassThru;
@@ -434,6 +437,13 @@ func prepareDependencies(ctx context.Context, dir string) (string, error) {
 	}
 	if code == 3010 || code == 1641 {
 		return "", errors.New("Windows necesita reiniciar para terminar de instalar WinFsp. No se reiniciará automáticamente")
+	}
+	if code == 25011 || code == 25012 || code == 25013 || code == 25015 {
+		os.Remove(guard)
+		return "", fmt.Errorf("Se detuvo la comprobación protegida de WinFsp (código %d); no se ejecutó el MSI", code)
+	}
+	if code == 25014 {
+		return "", errors.New("No se pudo confirmar el inicio de Windows Installer para WinFsp")
 	}
 	if code != 0 {
 		return "", fmt.Errorf("WinFsp no se pudo instalar (código %d); Windows puede requerir reinicio", code)
