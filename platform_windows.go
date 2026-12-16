@@ -8,6 +8,8 @@ import (
 	"context"
 	"crypto/sha256"
 	"debug/pe"
+	"encoding/base64"
+	"encoding/binary"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -21,6 +23,7 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	"unicode/utf16"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -272,11 +275,27 @@ func elevateMSI(msi string) (uint32, error) {
 		return 0, e
 	}
 	verb := windows.StringToUTF16Ptr("runas")
-	exe := windows.StringToUTF16Ptr(filepath.Join(dir, "msiexec.exe"))
-	if strings.Contains(msi, `"`) {
-		return 0, errors.New("Ruta no válida")
+	exe := windows.StringToUTF16Ptr(filepath.Join(dir, "WindowsPowerShell", "v1.0", "powershell.exe"))
+	quote := func(s string) string { return "'" + strings.ReplaceAll(s, "'", "''") + "'" }
+	// Verify again after copying into a directory that only administrators can modify.
+	// msiexec must never read an elevated package from the user's writable profile.
+	script := `$ErrorActionPreference='Stop'; $folder=$null; $code=25001; try {
+ $pf = (Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion' -Name CommonFilesDir).CommonFilesDir;
+ $dest = Join-Path $pf ('Sharefolder-Setup-' + [Guid]::NewGuid().ToString('N'));
+ $folder = (New-Item -ItemType Directory -Path $dest).FullName;
+ $pkg = Join-Path $folder 'winfsp.msi';
+ Copy-Item -LiteralPath ` + quote(msi) + ` -Destination $pkg;
+ if ((Get-FileHash -LiteralPath $pkg -Algorithm SHA256).Hash.ToLowerInvariant() -ne ` + quote(winfspHash) + `) { throw 'Hash mismatch'; }
+ if ((Get-AuthenticodeSignature -LiteralPath $pkg).Status.ToString() -ne 'Valid') { throw 'Signature invalid'; }
+ $arg = '/i "' + $pkg + '" /qn /norestart ADDLOCAL=Core';
+ $code = (Start-Process -FilePath ` + quote(filepath.Join(dir, "msiexec.exe")) + ` -ArgumentList $arg -Wait -PassThru).ExitCode;
+ } catch { $code=25001; } finally { if ($folder) { Remove-Item -LiteralPath $folder -Recurse -Force -ErrorAction SilentlyContinue; } }; exit $code`
+	wide := utf16.Encode([]rune(script))
+	buf := make([]byte, 2*len(wide))
+	for i, u := range wide {
+		binary.LittleEndian.PutUint16(buf[2*i:], u)
 	}
-	params := windows.StringToUTF16Ptr(`/i "` + msi + `" /qn /norestart ADDLOCAL=Core`)
+	params := windows.StringToUTF16Ptr("-NoProfile -NonInteractive -EncodedCommand " + base64.StdEncoding.EncodeToString(buf))
 	info := shellInfo{mask: 0x40 | 0x400 | 0x100, verb: verb, file: exe, parameters: params, show: 0}
 	info.size = uint32(unsafe.Sizeof(info))
 	f := windows.NewLazySystemDLL("shell32.dll").NewProc("ShellExecuteExW")

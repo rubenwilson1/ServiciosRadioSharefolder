@@ -314,6 +314,9 @@ func main() {
 			return
 		}
 		l := relayLogin{strings.TrimSpace(dstUser.Text()), dstPass.Text()}
+		if i.Relay != "" && l.valid() && !consent(mw, "La invitación puede usar este Bridge de pruebas:\n\n"+i.Relay+"\n\nConfirma que es el servidor al que pertenecen las credenciales que escribiste. Si no lo reconoces, elige No.") {
+			return
+		}
 		if i.Direct == "" && !l.valid() {
 			failure(mw, "Esta invitación requiere credenciales del Bridge de pruebas.")
 			return
@@ -413,7 +416,7 @@ func main() {
 			CheckBox{AssignTo: &auto, Text: "Reanudar esta carpeta al iniciar Windows", Checked: bootOK},
 			buttons(button("Crear &invitación", &start, func() { beginShare(false) }), button("&Reanudar", &resume, func() { beginShare(true) }), button("&Pausar", &pause, pauseShare)),
 			buttons(button("Copiar có&digo", &copyInvite, func() { copyValue(currentCode) }), button("&Ver equipo autorizado", &who, showAccess), button("&Quitar acceso", &revoke, remove)),
-			field("Estado de la carpeta", &shareStatus, shareText, 512, true, false),
+			field("Estado de la carpeta", &shareStatus, shareText, 512, true, false), VSpacer{},
 		}},
 		{Title: "Co&nectar unidad", Layout: VBox{}, Children: []Widget{
 			field("Código de invitación", &guestCode, "", 4096, false, false), field("Letra de unidad", &mountLetter, "R:", 2, false, false),
